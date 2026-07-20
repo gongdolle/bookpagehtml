@@ -12,7 +12,16 @@
 | 파일 | 설명 | URL |
 |------|------|-----|
 | `index.html` | 루트 페이지 (현재 `msd_simulator.html` 복사본) | https://gongdolle.github.io/bookpagehtml/ |
-| `msd_simulator.html` | 스프링-질량-댐퍼(2차계) 시뮬레이터 | `.../msd_simulator.html` |
+| `msd_simulator.html` | 스프링-질량-댐퍼 시뮬레이터 (세로형, ζ·ωn 직접 조절) | `.../msd_simulator.html` |
+| `msd_horizontal.html` | 스프링-질량-댐퍼 시뮬레이터 (가로형, m·b·k 조절) | `.../msd_horizontal.html` |
+
+### msd_horizontal.html 쿼리 파라미터
+
+- `m`(0.3~4), `b`(0~6), `k`(0.3~8) : 질량/감쇠/스프링 계수
+- `mode=free|step` : 당겼다 놓기 / 계단 입력
+- `embed=1`, `controls=0` : 헤더/컨트롤 숨김
+
+예: `msd_horizontal.html?m=1&b=0.6&k=4&mode=step&embed=1`
 
 ## msd_simulator.html 쿼리 파라미터
 
