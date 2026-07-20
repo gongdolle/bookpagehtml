@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>스프링-질량-댐퍼 시뮬레이터</title>
+<style>
+  :root {
+    --blue:   #2E75B6;
+    --orange: #C55A11;
+    --teal:   #1F6B75;
+    --purple: #7B2FBE;
+    --red:    #C00000;
+    --ink:    #1a2530;
+    --muted:  #6b7885;
+    --line:   #d9e0e6;
+    --bg:     #f7f9fb;
+    --panel:  #ffffff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+    padding: 18px;
+  }
+  .wrap {
+    max-width: 860px;
+    margin: 0 auto;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  .head {
+    padding: 16px 20px 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .head h1 {
+    margin: 0;
+    font-size: 17px;
+    letter-spacing: -0.01em;
+  }
+  .head p {
+    margin: 5px 0 0;
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .stage {
+    display: grid;
+    grid-template-columns: 260px 1fr;
+    gap: 0;
+  }
+  @media (max-width: 680px) {
+    .stage { grid-template-columns: 1fr; }
+    #springCanvas { border-right: none !important; border-bottom: 1px solid var(--line); }
+  }
+  canvas { display: block; width: 100%; }
+  #springCanvas { border-right: 1px solid var(--line); background: #fbfcfd; }
+  #plotCanvas   { background: #fbfcfd; }
+  .controls {
+    padding: 16px 20px 18px;
+    border-top: 1px solid var(--line);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 14px;
+  }
+  .row:last-child { margin-bottom: 0; }
+  .lbl {
+    width: 120px;
+    font-size: 13px;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+  .lbl small {
+    display: block;
+    font-weight: 400;
+    color: var(--muted);
+    font-size: 11px;
+    margin-top: 1px;
+  }
+  input[type=range] {
+    flex: 1;
+    accent-color: var(--blue);
+    height: 4px;
+  }
+  .val {
+    width: 92px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    color: var(--blue);
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+  .regime {
+    display: inline-block;
+    padding: 3px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #fff;
+  }
+  .btns {
+    display: flex;
+    gap: 8px;
+    margin-top: 4px;
+  }
+  button {
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 16px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: #fff;
+    color: var(--ink);
+    cursor: pointer;
+    transition: background .12s, border-color .12s;
+  }
+  button:hover { background: #f0f4f8; }
+  button.primary {
+    background: var(--blue);
+    border-color: var(--blue);
+    color: #fff;
+  }
+  button.primary:hover { background: #24608f; }
+  .readout {
+    display: flex;
+    gap: 20px;
+    flex-wrap: wrap;
+    padding: 12px 20px;
+    border-top: 1px solid var(--line);
+    background: #fbfcfd;
+    font-size: 12.5px;
+  }
+  .readout div span { color: var(--muted); }
+  .readout div b { font-variant-numeric: tabular-nums; margin-left: 4px; }
+
+  /* iframe 임베드 모드 (?embed=1, ?controls=0) */
+  body.embed { padding: 8px; background: transparent; }
+  body.embed .head { display: none; }
+  body.nocontrols .controls { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <h1>스프링–질량–댐퍼 시뮬레이터</h1>
+    <p>감쇠비 ζ를 바꾸면 같은 스프링이 어떻게 다르게 움직이는지 보세요. 왼쪽은 실제 질량의 움직임, 오른쪽은 그 위치 x(t) 그래프입니다. 4가지 감쇠 유형이 하나의 슬라이더 위에 다 들어있습니다.</p>
+  </div>
+
+  <div class="stage">
+    <canvas id="springCanvas" width="260" height="300"></canvas>
+    <canvas id="plotCanvas" width="580" height="300"></canvas>
+  </div>
+
+  <div class="readout">
+    <div><span>감쇠 유형</span> <span id="regimeBadge" class="regime">부족감쇠</span></div>
+    <div><span>ωₙ (고유진동수)</span><b id="wnOut">1.00</b> rad/s</div>
+    <div><span>ωd (감쇠진동수)</span><b id="wdOut">—</b></div>
+    <div><span>극점</span><b id="poleOut">—</b></div>
+  </div>
+
+  <div class="controls">
+    <div class="row">
+      <div class="lbl">감쇠비 ζ<small>zeta</small></div>
+      <input id="zeta" type="range" min="0" max="2" step="0.01" value="0.2">
+      <div class="val" id="zetaVal">0.20</div>
+    </div>
+    <div class="row">
+      <div class="lbl">고유진동수 ωₙ<small>omega_n (rad/s)</small></div>
+      <input id="wn" type="range" min="0.5" max="3" step="0.05" value="1.0">
+      <div class="val" id="wnVal">1.00</div>
+    </div>
+    <div class="row">
+      <div class="lbl" style="width:auto;">프리셋</div>
+      <div class="btns">
+        <button data-z="0">무감쇠</button>
+        <button data-z="0.3">부족감쇠</button>
+        <button data-z="1">임계감쇠</button>
+        <button data-z="1.6">과감쇠</button>
+      </div>
+      <div style="flex:1"></div>
+      <button class="primary" id="kick">계단 입력 (당겼다 놓기)</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const sc = document.getElementById('springCanvas');
+  const pc = document.getElementById('plotCanvas');
+  const sx = sc.getContext('2d');
+  const px = pc.getContext('2d');
+
+  const C = {
+    blue:'#2E75B6', orange:'#C55A11', teal:'#1F6B75',
+    purple:'#7B2FBE', red:'#C00000', ink:'#1a2530',
+    muted:'#6b7885', line:'#d9e0e6'
+  };
+
+  // HiDPI 스케일
+  function fitDPI(cv, ctx){
+    const dpr = window.devicePixelRatio || 1;
+    const w = cv.clientWidth, h = cv.height;
+    cv.width = w*dpr; cv.height = h*dpr;
+    cv.style.height = h+'px';
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    return {w, h};
+  }
+  let SC = fitDPI(sc, sx);
+  let PC = fitDPI(pc, px);
+  window.addEventListener('resize', ()=>{ SC=fitDPI(sc,sx); PC=fitDPI(pc,px); });
+
+  // 상태
+  let zeta = 0.2, wn = 1.0;
+  let x = 1.0, v = 0.0;      // 정규화 변위(목표=0에서의 편차), 속도
+  let target = 0.0;          // 계단 목표
+  const hist = [];           // x(t) 기록
+  const DT = 1/120;          // 물리 스텝
+  const HIST_SEC = 12;       // 그래프에 보여줄 시간창
+  const MAXPTS = Math.round(HIST_SEC/DT);
+
+  // 감쇠 유형 판정
+  function regime(z){
+    if (z <= 0.001) return {name:'무감쇠', col:C.purple};
+    if (z < 0.999)  return {name:'부족감쇠', col:C.blue};
+    if (z < 1.001)  return {name:'임계감쇠', col:C.orange};
+    return {name:'과감쇠', col:C.red};
+  }
+
+  function updateReadout(){
+    document.getElementById('zetaVal').textContent = zeta.toFixed(2);
+    document.getElementById('wnVal').textContent = wn.toFixed(2);
+    document.getElementById('wnOut').textContent = wn.toFixed(2);
+    const r = regime(zeta);
+    const badge = document.getElementById('regimeBadge');
+    badge.textContent = r.name;
+    badge.style.background = r.col;
+
+    // 극점: s = -ζωn ± ωn√(ζ²-1)
+    const a = -zeta*wn;
+    if (zeta < 1){
+      const wd = wn*Math.sqrt(1-zeta*zeta);
+      document.getElementById('wdOut').textContent = wd.toFixed(2)+' rad/s';
+      document.getElementById('poleOut').textContent =
+        a.toFixed(2)+' ± '+wd.toFixed(2)+'j';
+    } else if (Math.abs(zeta-1)<1e-3){
+      document.getElementById('wdOut').textContent = '0 (임계)';
+      document.getElementById('poleOut').textContent = a.toFixed(2)+' (중근)';
+    } else {
+      const d = wn*Math.sqrt(zeta*zeta-1);
+      document.getElementById('wdOut').textContent = '— (진동 없음)';
+      document.getElementById('poleOut').textContent =
+        (a+d).toFixed(2)+', '+(a-d).toFixed(2);
+    }
+  }
+
+  // 물리 적분 (2차계: x'' + 2ζωn x' + ωn² x = ωn² target)
+  function step(){
+    const acc = wn*wn*(target - x) - 2*zeta*wn*v;
+    v += acc*DT;
+    x += v*DT;
+    hist.push(x);
+    if (hist.length > MAXPTS) hist.shift();
+  }
+
+  // 스프링 그림
+  function drawSpring(){
+    const {w,h} = SC;
+    sx.clearRect(0,0,w,h);
+    const cx = w/2;
+    const topY = 26;
+    const restY = h*0.52;        // 평형 위치(화면상)
+    const massY = restY + x*70;  // 변위 반영 (아래로 +)
+
+    // 천장
+    sx.strokeStyle = C.ink; sx.lineWidth = 3;
+    sx.beginPath(); sx.moveTo(cx-46, topY); sx.lineTo(cx+46, topY); sx.stroke();
+    // 해칭
+    sx.lineWidth = 1; sx.strokeStyle = C.muted;
+    for(let i=-46;i<46;i+=9){
+      sx.beginPath(); sx.moveTo(cx+i, topY); sx.lineTo(cx+i-7, topY-8); sx.stroke();
+    }
+
+    // 스프링 (지그재그)
+    const coils = 9;
+    const springTop = topY;
+    const springBot = massY - 26;
+    const segH = (springBot - springTop)/coils;
+    sx.strokeStyle = C.teal; sx.lineWidth = 2.4;
+    sx.beginPath(); sx.moveTo(cx, springTop);
+    for(let i=0;i<coils;i++){
+      const y = springTop + segH*(i+0.5);
+      const dir = (i%2===0)? 1 : -1;
+      sx.lineTo(cx + dir*15, y);
+    }
+    sx.lineTo(cx, springBot);
+    sx.stroke();
+
+    // 질량 블록
+    const r = regime(zeta);
+    sx.fillStyle = r.col;
+    sx.strokeStyle = C.ink; sx.lineWidth = 2;
+    sx.beginPath();
+    sx.roundRect(cx-30, massY-24, 60, 48, 8);
+    sx.fill(); sx.stroke();
+    sx.fillStyle = '#fff';
+    sx.font = '600 15px sans-serif';
+    sx.textAlign='center'; sx.textBaseline='middle';
+    sx.fillText('m', cx, massY);
+
+    // 평형선
+    sx.strokeStyle = C.line; sx.lineWidth = 1;
+    sx.setLineDash([4,4]);
+    sx.beginPath(); sx.moveTo(20, restY); sx.lineTo(w-20, restY); sx.stroke();
+    sx.setLineDash([]);
+    sx.fillStyle = C.muted; sx.font = '11px sans-serif';
+    sx.textAlign='left'; sx.textBaseline='bottom';
+    sx.fillText('평형 (x=0)', 22, restY-3);
+  }
+
+  // x(t) 그래프
+  function drawPlot(){
+    const {w,h} = PC;
+    px.clearRect(0,0,w,h);
+    const padL=42, padR=16, padT=18, padB=28;
+    const gw = w-padL-padR, gh = h-padT-padB;
+    const midY = padT + gh*0.5;
+
+    // 축/격자
+    px.strokeStyle = C.line; px.lineWidth = 1;
+    px.strokeRect(padL, padT, gw, gh);
+    // x=0 기준선
+    px.strokeStyle = '#c2ccd4'; px.setLineDash([4,4]);
+    px.beginPath(); px.moveTo(padL, midY); px.lineTo(padL+gw, midY); px.stroke();
+    px.setLineDash([]);
+    // 목표선
+    px.strokeStyle = C.muted; px.setLineDash([2,3]);
+    px.beginPath(); px.moveTo(padL, midY); px.lineTo(padL+gw, midY); px.stroke();
+    px.setLineDash([]);
+
+    // y 눈금
+    px.fillStyle = C.muted; px.font='11px sans-serif';
+    px.textAlign='right'; px.textBaseline='middle';
+    const yspan = 1.8;
+    for(let val=-1; val<=1; val+=1){
+      const yy = midY - (val/yspan)*gh*0.5*2*0.5 - (val/yspan)*0 ;
+      const y = midY - (val/yspan)*(gh*0.5);
+      px.fillText(val.toFixed(0), padL-6, y);
+      if(val!==0){
+        px.strokeStyle='#eef2f5'; px.beginPath();
+        px.moveTo(padL,y); px.lineTo(padL+gw,y); px.stroke();
+      }
+    }
+    px.save();
+    px.translate(12, padT+gh/2); px.rotate(-Math.PI/2);
+    px.textAlign='center'; px.fillStyle=C.muted;
+    px.fillText('변위 x(t)', 0, 0);
+    px.restore();
+    px.textAlign='center'; px.textBaseline='top';
+    px.fillText('시간 →', padL+gw/2, h-14);
+
+    // 곡선
+    if (hist.length > 1){
+      const r = regime(zeta);
+      px.strokeStyle = r.col; px.lineWidth = 2;
+      px.beginPath();
+      for(let i=0;i<hist.length;i++){
+        const t = i/(MAXPTS-1);
+        const xx = padL + t*gw;
+        const yy = midY - (hist[i]/yspan)*(gh*0.5);
+        if(i===0) px.moveTo(xx,yy); else px.lineTo(xx,yy);
+      }
+      px.stroke();
+
+      // 현재값 점
+      const last = hist[hist.length-1];
+      const cxp = padL + ((hist.length-1)/(MAXPTS-1))*gw;
+      const cyp = midY - (last/yspan)*(gh*0.5);
+      px.fillStyle = r.col;
+      px.beginPath(); px.arc(cxp, cyp, 3.5, 0, Math.PI*2); px.fill();
+    }
+  }
+
+  function loop(){
+    step();
+    drawSpring();
+    drawPlot();
+    requestAnimationFrame(loop);
+  }
+
+  // 이벤트
+  const zEl = document.getElementById('zeta');
+  const wEl = document.getElementById('wn');
+  zEl.addEventListener('input', ()=>{ zeta=parseFloat(zEl.value); updateReadout(); });
+  wEl.addEventListener('input', ()=>{ wn=parseFloat(wEl.value); updateReadout(); });
+
+  document.querySelectorAll('button[data-z]').forEach(b=>{
+    b.addEventListener('click', ()=>{
+      zeta = parseFloat(b.dataset.z);
+      zEl.value = zeta;
+      updateReadout();
+      doKick();
+    });
+  });
+
+  function doKick(){
+    // 당겼다 놓기: 변위 1에서 정지 상태로 시작, 목표는 0
+    x = 1.0; v = 0.0; target = 0.0;
+    hist.length = 0;
+  }
+  document.getElementById('kick').addEventListener('click', doKick);
+
+  // URL 쿼리 파라미터로 초기값/표시 설정
+  // 예: ?zeta=0.3&wn=2.0&embed=1&controls=0
+  (function applyQuery(){
+    const q = new URLSearchParams(location.search);
+    const clamp = (v,lo,hi)=>Math.min(hi,Math.max(lo,v));
+    if (q.has('zeta')){
+      const z = parseFloat(q.get('zeta'));
+      if (!isNaN(z)){ zeta = clamp(z, 0, 2); zEl.value = zeta; }
+    }
+    if (q.has('wn')){
+      const w = parseFloat(q.get('wn'));
+      if (!isNaN(w)){ wn = clamp(w, 0.5, 3); wEl.value = wn; }
+    }
+    if (q.get('embed') === '1') document.body.classList.add('embed');
+    if (q.get('controls') === '0') document.body.classList.add('nocontrols');
+  })();
+
+  updateReadout();
+  doKick();
+  loop();
+})();
+</script>
+</body>
+</html>
