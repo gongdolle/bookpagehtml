@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>기계 vs 전기 - 같은 방정식</title>
+<style>
+  :root {
+    --blue:#2E75B6; --orange:#C55A11; --teal:#1F6B75;
+    --purple:#7B2FBE; --red:#C00000;
+    --ink:#1a2530; --muted:#6b7885; --line:#d9e0e6;
+    --bg:#f7f9fb; --panel:#ffffff;
+  }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; padding:18px;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo",sans-serif;
+    color:var(--ink); background:var(--bg);
+  }
+  .wrap {
+    max-width:900px; margin:0 auto;
+    background:var(--panel); border:1px solid var(--line);
+    border-radius:14px; overflow:hidden;
+  }
+  .head { padding:16px 20px 14px; border-bottom:1px solid var(--line); }
+  .head h1 { margin:0; font-size:17px; letter-spacing:-0.01em; }
+  .head p { margin:5px 0 0; font-size:13px; color:var(--muted); line-height:1.55; }
+
+  .twin { display:grid; grid-template-columns:1fr 1fr; }
+  @media (max-width:660px){ .twin { grid-template-columns:1fr; } }
+  .pane { border-bottom:1px solid var(--line); }
+  .pane:first-child { border-right:1px solid var(--line); }
+  @media (max-width:660px){ .pane:first-child { border-right:none; } }
+  .pane h2 {
+    margin:0; padding:9px 14px; font-size:13px; font-weight:700;
+    border-bottom:1px solid var(--line); background:#fbfcfd;
+  }
+  .pane h2 small { font-weight:400; color:var(--muted); margin-left:6px; }
+  .badge-t { color:var(--blue); }
+  .badge-e { color:var(--orange); }
+  canvas { display:block; width:100%; background:#fbfcfd; }
+
+  .plot-wrap { padding:0; }
+  #plot { display:block; width:100%; background:#fbfcfd; border-bottom:1px solid var(--line); }
+
+  .controls { padding:15px 20px 17px; }
+  .row { display:flex; align-items:center; gap:13px; margin-bottom:12px; }
+  .row:last-child { margin-bottom:0; }
+  .lbl { width:200px; flex-shrink:0; font-size:13px; font-weight:600; }
+  .lbl small { display:block; font-weight:400; color:var(--muted); font-size:11px; margin-top:1px; }
+  input[type=range]{ flex:1; accent-color:var(--purple); height:4px; }
+  .val { width:60px; text-align:right; font-variant-numeric:tabular-nums;
+         font-size:13px; color:var(--purple); font-weight:600; flex-shrink:0; }
+  button {
+    font:inherit; font-size:13px; font-weight:600;
+    padding:8px 16px; border-radius:8px;
+    border:1px solid var(--teal); background:var(--teal); color:#fff;
+    cursor:pointer;
+  }
+  button:hover{ background:#17525b; }
+  .note {
+    padding:11px 20px; background:#fbfcfd; border-top:1px solid var(--line);
+    font-size:12.5px; color:var(--muted); line-height:1.5;
+  }
+  .note b { color:var(--ink); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <h1>기계 vs 전기 — 같은 방정식, 같은 거동</h1>
+    <p>왼쪽은 스프링-질량-댐퍼, 오른쪽은 RLC 회로. 대응 파라미터(m↔L, b↔R, k↔1/C)를 하나의 슬라이더로 동시에 조절합니다. 아래 그래프에서 두 시스템의 응답이 완전히 포개지는지 보세요.</p>
+  </div>
+
+  <div class="twin">
+    <div class="pane">
+      <h2 class="badge-t">기계 · 스프링-질량-댐퍼 <small>m·x″+b·x′+k·x=F</small></h2>
+      <canvas id="mech" width="440" height="150"></canvas>
+    </div>
+    <div class="pane">
+      <h2 class="badge-e">전기 · RLC 회로 <small>L·q″+R·q′+q/C=V</small></h2>
+      <canvas id="elec" width="440" height="150"></canvas>
+    </div>
+  </div>
+
+  <div class="plot-wrap">
+    <canvas id="plot" width="900" height="210"></canvas>
+  </div>
+
+  <div class="note">
+    <b>변위 x(t)</b> (파랑, 기계) 와 <b>전하 q(t)</b> (주황 점선, 전기) 를 겹쳐 그립니다.
+    대응 파라미터가 같으면 두 곡선이 정확히 하나로 포개집니다.
+    물리적 실체는 전혀 다른데(질량의 흔들림 vs 전하의 출렁임), 수식이 같아 응답이 같습니다.
+  </div>
+
+  <div class="controls">
+    <div class="row">
+      <div class="lbl">관성<small>질량 m ↔ 인덕턴스 L</small></div>
+      <input id="p1" type="range" min="0.5" max="3" step="0.05" value="1">
+      <div class="val" id="p1v">1.00</div>
+    </div>
+    <div class="row">
+      <div class="lbl">소모<small>감쇠 b ↔ 저항 R</small></div>
+      <input id="p2" type="range" min="0" max="4" step="0.05" value="0.5">
+      <div class="val" id="p2v">0.50</div>
+    </div>
+    <div class="row">
+      <div class="lbl">복원<small>스프링 k ↔ 1/C</small></div>
+      <input id="p3" type="range" min="0.3" max="5" step="0.05" value="1">
+      <div class="val" id="p3v">1.00</div>
+    </div>
+    <div class="row">
+      <div style="flex:1"></div>
+      <button id="run">▶ 다시 실행 (당겼다 놓기)</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const mc=document.getElementById('mech'), mx=mc.getContext('2d');
+  const ec=document.getElementById('elec'), ex=ec.getContext('2d');
+  const pc=document.getElementById('plot'), pg=pc.getContext('2d');
+  const C={blue:'#2E75B6',orange:'#C55A11',teal:'#1F6B75',purple:'#7B2FBE',red:'#C00000',ink:'#1a2530',muted:'#6b7885',line:'#d9e0e6'};
+
+  function fit(cv,ctx){
+    const dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.height;
+    cv.width=w*dpr;cv.height=h*dpr;cv.style.height=h+'px';
+    ctx.setTransform(dpr,0,0,dpr,0,0);return{w,h};
+  }
+  let M=fit(mc,mx),E=fit(ec,ex),P=fit(pc,pg);
+  window.addEventListener('resize',()=>{M=fit(mc,mx);E=fit(ec,ex);P=fit(pc,pg);});
+
+  // 대응 파라미터 (하나로 양쪽 동시 제어)
+  let p1=1, p2=0.5, p3=1;   // 관성, 소모, 복원
+  // 상태: 정규화 변위/전하 x, 속도 v
+  let x=1, v=0;
+  let flowPhase=0;   // 전류 흐름 점의 누적 위상 (느리게 표류)
+  const DT=1/120, HIST_SEC=16, MAXPTS=Math.round(HIST_SEC/DT);
+  let hist=[];
+
+  function step(){
+    // 관성·소모·복원 = m,b,k 동일 구조
+    const acc = (-p3*x - p2*v)/p1;   // 입력 0, 초기변위에서 자유응답
+    v+=acc*DT; x+=v*DT;
+    hist.push(x); if(hist.length>MAXPTS) hist.shift();
+  }
+
+  // ── 기계: 벽+스프링+질량 ──
+  function drawMech(){
+    const {w,h}=M; mx.clearRect(0,0,w,h);
+    const baseY=h-30, wallX=40, eqX=w*0.55, massX=eqX+x*70, mw=48, mh=40, cy=baseY-mh/2;
+    // 바닥
+    mx.strokeStyle=C.ink; mx.lineWidth=2; mx.beginPath(); mx.moveTo(14,baseY); mx.lineTo(w-14,baseY); mx.stroke();
+    mx.lineWidth=1; mx.strokeStyle=C.muted;
+    for(let xx=18;xx<w-14;xx+=11){ mx.beginPath(); mx.moveTo(xx,baseY); mx.lineTo(xx-6,baseY+6); mx.stroke(); }
+    // 벽
+    mx.strokeStyle=C.ink; mx.lineWidth=3; mx.beginPath(); mx.moveTo(wallX,baseY); mx.lineTo(wallX,baseY-70); mx.stroke();
+    // 스프링
+    const sx0=wallX,sx1=massX-mw/2,coils=10;
+    mx.strokeStyle=C.teal; mx.lineWidth=2; mx.beginPath(); mx.moveTo(sx0,cy);
+    for(let i=0;i<coils;i++){const t=(i+0.5)/coils,xx=sx0+(sx1-sx0)*t,yy=cy+((i%2===0)?-10:10);mx.lineTo(xx,yy);}
+    mx.lineTo(sx1,cy); mx.stroke();
+    // 질량
+    mx.fillStyle=C.blue; mx.strokeStyle=C.ink; mx.lineWidth=2;
+    mx.beginPath(); mx.roundRect(massX-mw/2,cy-mh/2,mw,mh,6); mx.fill(); mx.stroke();
+    mx.fillStyle='#fff'; mx.font='600 14px sans-serif'; mx.textAlign='center'; mx.textBaseline='middle';
+    mx.fillText('m',massX,cy);
+    // 평형선
+    mx.strokeStyle=C.line; mx.setLineDash([3,3]); mx.beginPath(); mx.moveTo(eqX,baseY-76); mx.lineTo(eqX,baseY); mx.stroke(); mx.setLineDash([]);
+  }
+
+  // ── 전기: RLC 루프, 전하량을 커패시터 색으로 ──
+  function drawElec(){
+    const {w,h}=E; ex.clearRect(0,0,w,h);
+    const cx=w*0.5, cy=h*0.5, bw=w*0.62, bh=h*0.52;
+    const L=cx-bw/2, R=cx+bw/2, T=cy-bh/2, B=cy+bh/2;
+    // 회로 사각 루프
+    ex.strokeStyle=C.ink; ex.lineWidth=2;
+    ex.strokeRect(L,T,bw,bh);
+    // 전류 방향(전하 부호)에 따라 흐름 점 애니메이션
+    const flow = v;  // 속도 = 전류 i
+    // 커패시터: 오른쪽 변, 전하 x에 비례해 채워짐
+    ex.fillStyle=C.muted; ex.font='11px sans-serif'; ex.textAlign='center';
+    // C (오른쪽 변 중앙)
+    const capY=cy;
+    ex.strokeStyle=C.orange; ex.lineWidth=3;
+    ex.beginPath(); ex.moveTo(R,capY-14); ex.lineTo(R,capY-4); ex.stroke();
+    ex.beginPath(); ex.moveTo(R,capY+4); ex.lineTo(R,capY+14); ex.stroke();
+    // 전하량 표시 바(커패시터 옆)
+    const q=Math.max(-1,Math.min(1,x));
+    ex.fillStyle=q>=0?C.orange:C.blue;
+    ex.globalAlpha=0.35+0.5*Math.abs(q);
+    ex.fillRect(R-6, capY-16, 12, 32);
+    ex.globalAlpha=1;
+    ex.fillStyle=C.muted; ex.textBaseline='middle'; ex.textAlign='left';
+    ex.fillText('C',R+10,capY);
+    // L (위쪽 변) - 코일
+    ex.strokeStyle=C.teal; ex.lineWidth=2;
+    const lx0=cx-24,lx1=cx+24;
+    ex.beginPath();
+    for(let i=0;i<=24;i++){const t=i/24,xx=lx0+(lx1-lx0)*t;const yy=T+Math.sin(t*Math.PI*4)*4;i===0?ex.moveTo(xx,yy):ex.lineTo(xx,yy);}
+    ex.stroke();
+    ex.fillStyle=C.muted; ex.textAlign='center'; ex.textBaseline='bottom'; ex.fillText('L',cx,T-3);
+    // R (왼쪽 변) - 지그재그
+    ex.strokeStyle=C.red; ex.lineWidth=2;
+    const ry0=cy-20,ry1=cy+20;
+    ex.beginPath(); ex.moveTo(L,ry0);
+    for(let i=0;i<6;i++){const t=(i+0.5)/6,yy=ry0+(ry1-ry0)*t,xx=L+((i%2===0)?-7:7);ex.lineTo(xx,yy);}
+    ex.lineTo(L,ry1); ex.stroke();
+    ex.fillStyle=C.muted; ex.textAlign='right'; ex.textBaseline='middle'; ex.fillText('R ',L-4,cy);
+    // 전류 흐름 점 (전자는 물리적으로 느리게 표류 — drift velocity)
+    // 속도 v(전류)를 위상에 '누적'하되 스케일을 크게 낮춰 천천히 흐르게
+    flowPhase += flow * DT * 0.15;   // 0.15 = 느린 표류 스케일
+    ex.fillStyle=C.purple;
+    const perim=2*(bw+bh);
+    const t0=((flowPhase % 1) + 1) % 1;
+    for(let k=0;k<6;k++){
+      let d=((t0+k/6)%1)*perim, px2,py2;
+      if(d<bw){px2=L+d;py2=T;}
+      else if(d<bw+bh){px2=R;py2=T+(d-bw);}
+      else if(d<2*bw+bh){px2=R-(d-bw-bh);py2=B;}
+      else{px2=L;py2=B-(d-2*bw-bh);}
+      ex.globalAlpha=0.5; ex.beginPath(); ex.arc(px2,py2,2.5,0,Math.PI*2); ex.fill(); ex.globalAlpha=1;
+    }
+  }
+
+  function drawPlot(){
+    const {w,h}=P; pg.clearRect(0,0,w,h);
+    const padL=44,padR=16,padT=14,padB=24,gw=w-padL-padR,gh=h-padT-padB;
+    const yspan=2.0, y0=padT+gh*0.5, toY=val=>y0-(val/yspan)*(gh*0.5);
+    pg.strokeStyle=C.line; pg.strokeRect(padL,padT,gw,gh);
+    pg.fillStyle=C.muted; pg.font='11px sans-serif'; pg.textAlign='right'; pg.textBaseline='middle';
+    for(let val=-1;val<=1;val+=0.5){
+      const y=toY(val); pg.fillText(val.toFixed(1),padL-6,y);
+      pg.strokeStyle=Math.abs(val)<1e-6?'#c2ccd4':'#eef2f5';
+      pg.setLineDash(Math.abs(val)<1e-6?[4,4]:[]); pg.beginPath(); pg.moveTo(padL,y); pg.lineTo(padL+gw,y); pg.stroke(); pg.setLineDash([]);
+    }
+    pg.textAlign='center'; pg.textBaseline='top'; pg.fillText('시간 →',padL+gw/2,h-12);
+    if(hist.length>1){
+      // 기계 x(t) 실선
+      pg.strokeStyle=C.blue; pg.lineWidth=3.5; pg.globalAlpha=0.9; pg.beginPath();
+      for(let i=0;i<hist.length;i++){const xx=padL+i/(MAXPTS-1)*gw,yy=toY(hist[i]);i===0?pg.moveTo(xx,yy):pg.lineTo(xx,yy);} pg.stroke();
+      // 전기 q(t) 점선 (같은 데이터 = 완전히 겹침)
+      pg.globalAlpha=1; pg.strokeStyle=C.orange; pg.lineWidth=1.8; pg.setLineDash([7,5]); pg.beginPath();
+      for(let i=0;i<hist.length;i++){const xx=padL+i/(MAXPTS-1)*gw,yy=toY(hist[i]);i===0?pg.moveTo(xx,yy):pg.lineTo(xx,yy);} pg.stroke(); pg.setLineDash([]);
+    }
+    // 범례
+    pg.font='12px sans-serif'; pg.textAlign='left'; pg.textBaseline='middle';
+    pg.strokeStyle=C.blue; pg.lineWidth=3.5; pg.beginPath(); pg.moveTo(padL+gw-160,padT+14); pg.lineTo(padL+gw-140,padT+14); pg.stroke();
+    pg.fillStyle=C.ink; pg.fillText('기계 x(t)',padL+gw-135,padT+14);
+    pg.strokeStyle=C.orange; pg.lineWidth=1.8; pg.setLineDash([7,5]); pg.beginPath(); pg.moveTo(padL+gw-70,padT+14); pg.lineTo(padL+gw-50,padT+14); pg.stroke(); pg.setLineDash([]);
+    pg.fillText('전기 q(t)',padL+gw-45,padT+14);
+  }
+
+  function loop(){ step(); drawMech(); drawElec(); drawPlot(); requestAnimationFrame(loop); }
+  function run(){ x=1; v=0; flowPhase=0; hist=[]; }
+
+  document.getElementById('p1').addEventListener('input',e=>{p1=parseFloat(e.target.value);document.getElementById('p1v').textContent=p1.toFixed(2);});
+  document.getElementById('p2').addEventListener('input',e=>{p2=parseFloat(e.target.value);document.getElementById('p2v').textContent=p2.toFixed(2);});
+  document.getElementById('p3').addEventListener('input',e=>{p3=parseFloat(e.target.value);document.getElementById('p3v').textContent=p3.toFixed(2);});
+  document.getElementById('run').addEventListener('click',run);
+
+  run(); loop();
+})();
+</script>
+</body>
+</html>
