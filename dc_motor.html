@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DC 모터 시뮬레이터</title>
+<style>
+  :root {
+    --blue:#2E75B6; --orange:#C55A11; --teal:#1F6B75;
+    --purple:#7B2FBE; --red:#C00000;
+    --ink:#1a2530; --muted:#6b7885; --line:#d9e0e6;
+    --bg:#f7f9fb; --panel:#ffffff;
+  }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; padding:18px;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Malgun Gothic","Apple SD Gothic Neo",sans-serif;
+    color:var(--ink); background:var(--bg);
+  }
+  .wrap {
+    max-width:900px; margin:0 auto;
+    background:var(--panel); border:1px solid var(--line);
+    border-radius:14px; overflow:hidden;
+  }
+  .head { padding:16px 20px 14px; border-bottom:1px solid var(--line); }
+  .head h1 { margin:0; font-size:17px; letter-spacing:-0.01em; }
+  .head p { margin:5px 0 0; font-size:13px; color:var(--muted); line-height:1.55; }
+
+  .stage { display:grid; grid-template-columns:300px 1fr; }
+  @media (max-width:680px){ .stage{ grid-template-columns:1fr; } }
+  #motor { display:block; width:100%; background:#fbfcfd; border-right:1px solid var(--line); border-bottom:1px solid var(--line); }
+  @media (max-width:680px){ #motor{ border-right:none; } }
+  #plot  { display:block; width:100%; background:#fbfcfd; border-bottom:1px solid var(--line); }
+
+  .readout {
+    display:flex; gap:18px; flex-wrap:wrap;
+    padding:11px 20px; border-top:1px solid var(--line);
+    background:#fbfcfd; font-size:12.5px;
+  }
+  .readout span{ color:var(--muted); }
+  .readout b{ font-variant-numeric:tabular-nums; margin-left:4px; }
+
+  .controls{ padding:15px 20px 17px; }
+  .row{ display:flex; align-items:center; gap:13px; margin-bottom:12px; }
+  .row:last-child{ margin-bottom:0; }
+  .lbl{ width:170px; flex-shrink:0; font-size:13px; font-weight:600; }
+  .lbl small{ display:block; font-weight:400; color:var(--muted); font-size:11px; margin-top:1px; }
+  input[type=range]{ flex:1; height:4px; }
+  #volt{ accent-color:var(--orange); }
+  #load{ accent-color:var(--red); }
+  .val{ width:64px; text-align:right; font-variant-numeric:tabular-nums; font-size:13px; font-weight:600; flex-shrink:0; }
+  .seg{ display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .seg button{ font:inherit; font-size:13px; font-weight:600; padding:7px 15px; border:none; background:#fff; color:var(--ink); cursor:pointer; }
+  .seg button + button{ border-left:1px solid var(--line); }
+  .seg button.on{ background:var(--blue); color:#fff; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <h1>DC 모터 시뮬레이터</h1>
+    <p>전압을 걸면 축이 돕니다. 속도가 오르면 역기전력이 커져 스스로 전류를 억제하는 것(자연산 피드백)을 보세요. 부하를 걸면 느려지고, 출력을 속도 ω / 위치 θ 중 무엇으로 볼지도 바꿔봅니다.</p>
+  </div>
+
+  <div class="stage">
+    <canvas id="motor" width="300" height="240"></canvas>
+    <canvas id="plot" width="580" height="240"></canvas>
+  </div>
+
+  <div class="readout">
+    <div><span>전류 i</span><b id="iOut">0.00</b></div>
+    <div><span>역기전력 e=Kb·ω</span><b id="eOut">0.00</b></div>
+    <div><span>속도 ω</span><b id="wOut">0.00</b></div>
+    <div><span>위치 θ</span><b id="thOut">0.00</b></div>
+  </div>
+
+  <div class="controls">
+    <div class="row">
+      <div class="lbl">입력 전압 V<small>모터를 미는 힘</small></div>
+      <input id="volt" type="range" min="0" max="5" step="0.1" value="3">
+      <div class="val" id="voltV" style="color:var(--orange)">3.0</div>
+    </div>
+    <div class="row">
+      <div class="lbl">부하 토크<small>축을 방해하는 짐</small></div>
+      <input id="load" type="range" min="0" max="2" step="0.05" value="0">
+      <div class="val" id="loadV" style="color:var(--red)">0.00</div>
+    </div>
+    <div class="row">
+      <div class="lbl">그래프 출력</div>
+      <div class="seg" id="outSeg">
+        <button data-out="omega" class="on">속도 ω (2차)</button>
+        <button data-out="theta">위치 θ (3차)</button>
+      </div>
+      <div style="flex:1"></div>
+      <button class="seg" style="border-color:var(--teal)"><span id="reset" style="display:inline-block;padding:7px 15px;background:var(--teal);color:#fff;border-radius:7px;cursor:pointer;font-weight:600;">↺ 리셋</span></button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const mc=document.getElementById('motor'), mx=mc.getContext('2d');
+  const pc=document.getElementById('plot'), pg=pc.getContext('2d');
+  const C={blue:'#2E75B6',orange:'#C55A11',teal:'#1F6B75',purple:'#7B2FBE',red:'#C00000',ink:'#1a2530',muted:'#6b7885',line:'#d9e0e6'};
+
+  function fit(cv,ctx){
+    const dpr=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.height;
+    cv.width=w*dpr;cv.height=h*dpr;cv.style.height=h+'px';
+    ctx.setTransform(dpr,0,0,dpr,0,0);return{w,h};
+  }
+  let M=fit(mc,mx),P=fit(pc,pg);
+  window.addEventListener('resize',()=>{M=fit(mc,mx);P=fit(pc,pg);});
+
+  // 모터 파라미터
+  const R=1.0, L=0.5, J=0.5, b=0.2, Kt=1.0, Kb=1.0;
+  let V=3.0, loadT=0;
+  let outMode='omega';
+
+  // 상태
+  let i=0, w=0, th=0, angle=0;
+  const DT=1/120;
+  const HIST_SEC=8, MAXPTS=Math.round(HIST_SEC/DT);
+  let histW=[], histTh=[];
+
+  function step(){
+    // 전기부: L di/dt = V - R i - Kb w
+    const di = (V - R*i - Kb*w)/L;
+    // 기계부: J dw/dt = Kt i - b w - loadT
+    const dw = (Kt*i - b*w - loadT)/J;
+    i += di*DT;
+    w += dw*DT;
+    if(w<0 && V===0) w=Math.max(w,0); // 정지 부근 안정
+    th += w*DT;
+    angle += w*DT;
+    histW.push(w); if(histW.length>MAXPTS) histW.shift();
+    histTh.push(th); if(histTh.length>MAXPTS) histTh.shift();
+  }
+
+  function drawMotor(){
+    const {w:W,h:H}=M; mx.clearRect(0,0,W,H);
+    const cx=W*0.5, cy=H*0.46, Rr=52;
+
+    // 몸체 원
+    mx.strokeStyle=C.line; mx.lineWidth=2; mx.fillStyle='#fff';
+    mx.beginPath(); mx.arc(cx,cy,Rr+10,0,Math.PI*2); mx.fill(); mx.stroke();
+
+    // 회전자 (돌아가는 막대) — angle 반영
+    mx.save(); mx.translate(cx,cy); mx.rotate(angle);
+    // 전류 세기에 따라 색 진하기
+    const glow=Math.min(1,Math.abs(i)/3);
+    mx.strokeStyle=C.orange; mx.lineWidth=6; mx.lineCap='round';
+    mx.globalAlpha=0.4+0.6*glow;
+    mx.beginPath(); mx.moveTo(-Rr,0); mx.lineTo(Rr,0); mx.stroke();
+    mx.strokeStyle=C.blue;
+    mx.beginPath(); mx.moveTo(0,-Rr); mx.lineTo(0,Rr); mx.stroke();
+    mx.globalAlpha=1;
+    // 중심축
+    mx.fillStyle=C.ink; mx.beginPath(); mx.arc(0,0,7,0,Math.PI*2); mx.fill();
+    // 방향 표식(한 팔 끝에 점)
+    mx.fillStyle=C.red; mx.beginPath(); mx.arc(Rr,0,5,0,Math.PI*2); mx.fill();
+    mx.restore();
+
+    // 속도 표시 아크
+    mx.strokeStyle=C.teal; mx.lineWidth=2.5;
+    mx.beginPath(); mx.arc(cx,cy,Rr+16, -Math.PI/2, -Math.PI/2 + Math.min(w/4,1)*Math.PI*1.6); mx.stroke();
+
+    // 라벨
+    mx.fillStyle=C.muted; mx.font='11px sans-serif'; mx.textAlign='center'; mx.textBaseline='top';
+    mx.fillText('전압 V → 회전', cx, H-20);
+
+    // 전압/역기전력 막대 (좌측)
+    const bx=20, by0=30, bh=140;
+    mx.fillStyle=C.line; mx.fillRect(bx,by0,10,bh);
+    // 전압(주황, 위에서)
+    const vh=(V/5)*bh;
+    mx.fillStyle=C.orange; mx.fillRect(bx,by0+bh-vh,10,vh);
+    // 역기전력(파랑, 전압을 깎아먹는 부분 표시)
+    const eh=(Math.min(Kb*w,5)/5)*bh;
+    mx.fillStyle=C.blue; mx.globalAlpha=0.6; mx.fillRect(bx,by0+bh-eh,10,eh); mx.globalAlpha=1;
+    mx.fillStyle=C.muted; mx.font='10px sans-serif'; mx.textAlign='center'; mx.textBaseline='bottom';
+    mx.save(); mx.translate(bx+5,by0-4); mx.fillText('V',0,0); mx.restore();
+  }
+
+  function drawPlot(){
+    const {w:W,h:H}=P; pg.clearRect(0,0,W,H);
+    const padL=44,padR=14,padT=14,padB=24,gw=W-padL-padR,gh=H-padT-padB;
+    const hist = outMode==='omega'?histW:histTh;
+    const col  = outMode==='omega'?C.teal:C.purple;
+    const label= outMode==='omega'?'속도 ω(t)':'위치 θ(t)';
+
+    // y범위 자동
+    let ymax=1; for(const v of hist) ymax=Math.max(ymax,v);
+    ymax*=1.15;
+
+    pg.strokeStyle=C.line; pg.strokeRect(padL,padT,gw,gh);
+    pg.fillStyle=C.muted; pg.font='11px sans-serif'; pg.textAlign='right'; pg.textBaseline='middle';
+    for(let g=0;g<=4;g++){
+      const val=ymax*g/4, y=padT+gh-(val/ymax)*gh;
+      pg.fillText(val.toFixed(1),padL-6,y);
+      pg.strokeStyle='#eef2f5'; pg.beginPath(); pg.moveTo(padL,y); pg.lineTo(padL+gw,y); pg.stroke();
+    }
+    pg.save(); pg.translate(13,padT+gh/2); pg.rotate(-Math.PI/2);
+    pg.textAlign='center'; pg.fillStyle=col; pg.fillText(label,0,0); pg.restore();
+    pg.textAlign='center'; pg.textBaseline='top'; pg.fillStyle=C.muted;
+    pg.fillText('시간 →',padL+gw/2,H-12);
+
+    if(hist.length>1){
+      pg.strokeStyle=col; pg.lineWidth=2; pg.beginPath();
+      for(let k=0;k<hist.length;k++){
+        const xx=padL+k/(MAXPTS-1)*gw, yy=padT+gh-(hist[k]/ymax)*gh;
+        k===0?pg.moveTo(xx,yy):pg.lineTo(xx,yy);
+      }
+      pg.stroke();
+    }
+    // 설명
+    pg.fillStyle=C.muted; pg.font='11px sans-serif'; pg.textAlign='left'; pg.textBaseline='top';
+    if(outMode==='omega') pg.fillText('전압 걸면 속도가 올라 어느 값에 안착 (2차)', padL+6, padT+6);
+    else pg.fillText('속도를 적분 → 각도는 계속 증가 (3차, 적분기)', padL+6, padT+6);
+  }
+
+  function readout(){
+    document.getElementById('iOut').textContent=i.toFixed(2);
+    document.getElementById('eOut').textContent=(Kb*w).toFixed(2);
+    document.getElementById('wOut').textContent=w.toFixed(2);
+    document.getElementById('thOut').textContent=th.toFixed(2);
+  }
+
+  function loop(){ step(); drawMotor(); drawPlot(); readout(); requestAnimationFrame(loop); }
+  function reset(){ i=0;w=0;th=0;angle=0;histW=[];histTh=[]; }
+
+  document.getElementById('volt').addEventListener('input',e=>{V=parseFloat(e.target.value);document.getElementById('voltV').textContent=V.toFixed(1);});
+  document.getElementById('load').addEventListener('input',e=>{loadT=parseFloat(e.target.value);document.getElementById('loadV').textContent=loadT.toFixed(2);});
+  document.querySelectorAll('#outSeg button').forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      document.querySelectorAll('#outSeg button').forEach(b2=>b2.classList.remove('on'));
+      btn.classList.add('on'); outMode=btn.dataset.out; reset();
+    });
+  });
+  document.getElementById('reset').addEventListener('click',reset);
+
+  reset(); loop();
+})();
+</script>
+</body>
+</html>
